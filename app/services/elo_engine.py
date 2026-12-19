@@ -102,3 +102,5 @@ async def compute_constructor_elo(db: AsyncSession, persist: bool = False) -> di
     }
     _CACHE.update(at=time.time(), data=data)
     return data
+def clear_elo_cache() -> None:
+    _CACHE.update(at=0.0, data=None)

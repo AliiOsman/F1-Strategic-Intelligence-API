@@ -446,7 +446,11 @@ const API = 'https://comp3011-f1-api.onrender.com';
 // ── helpers ──────────────────────────────────────────────
 async function get(path) {
   const r = await fetch(API + path);
-  if (!r.ok) throw new Error('HTTP ' + r.status);
+  if (!r.ok) {
+    let msg = 'HTTP ' + r.status;
+    try { const j = await r.json(); if (j.detail) msg += ' — ' + (typeof j.detail === 'string' ? j.detail : JSON.stringify(j.detail)); } catch {}
+    throw new Error(msg);
+  }
   return r.json();
 }
 const spin = (m='Loading…') => `<div class="loading"><div class="spin"></div>${m}</div>`;
@@ -511,6 +515,7 @@ const tabMap = {
 
 // ── API Status ────────────────────────────────────────────
 async function checkStatus() {
+  document.getElementById('stat-api').textContent = 'WAKING UP (~30s)…';
   try {
     await get('/');
     document.getElementById('stat-api').textContent = 'ONLINE';
@@ -718,8 +723,6 @@ async function loadPit() {
   try {
     const d = await get(`/api/v1/strategy/pit-window/${race}/${driver}`);
 
-    console.log('Full pit response:', JSON.stringify(d));
-
     // Handle arrays or single values
     const fmtLaps = v => Array.isArray(v) ? (v.length ? v.join(', ') : '—') : (v ?? '—');
     const optLaps = fmtLaps(d.recommended_pit_laps);
@@ -831,6 +834,10 @@ async function loadAI() {
   try {
     const d = await get(`/api/v1/analytics/ai-strategy/${encodeURIComponent(con)}/${encodeURIComponent(cir)}`);
     const raw = d.ai_strategic_recommendation || '';
+    if (!raw) {
+    el.innerHTML = `<div class="card"><div class="notice warn">The AI advisor is temporarily unavailable. The Elo and race analytics on the other tabs are unaffected.</div></div>`;
+    return;
+    }
     const parsed = parseAIResponse(raw);
     const conf = parsed?.confidence ? confidenceLevel(parsed.confidence.text) : null;
 

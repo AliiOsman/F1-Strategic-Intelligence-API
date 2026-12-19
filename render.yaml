@@ -15,9 +15,3 @@ services:
         sync: false
       - key: DATABASE_URL
         sync: false
-
-databases:
-  - name: f1-postgres
-    databaseName: f1_strategy
-    user: postgres
-    plan: free

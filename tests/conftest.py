@@ -24,6 +24,13 @@ async def override_get_db():
 
 app.dependency_overrides[get_db] = override_get_db
 
+from app.services.elo_engine import clear_elo_cache
+
+@pytest.fixture(autouse=True)
+def _reset_elo_cache():
+    clear_elo_cache()
+    yield
+    clear_elo_cache()
 
 @pytest_asyncio.fixture(scope="session")
 async def setup_database():
