@@ -59,10 +59,13 @@ async def calculate_pit_window(
     stint_analysis = []
     recommended_pit_laps = []
 
-    for stint in stints:
-        compound = stint.compound or "MEDIUM"
+    for idx, stint in enumerate(stints):
+        compound = (stint.compound or "MEDIUM").upper()
         window = degradation_windows.get(compound, 30)
-        optimal_pit = min((stint.lap_start or 1) + window, total_laps - 5)
+        optimal_pit = None
+        if idx < len(stints) - 1:  # no pit stop after the final stint
+            optimal_pit = min((stint.lap_start or 1) + window, total_laps - 5)
+            recommended_pit_laps.append(optimal_pit)
         stint_analysis.append({
             "stint_number": stint.stint_number,
             "compound": compound,
@@ -70,12 +73,13 @@ async def calculate_pit_window(
             "lap_end": stint.lap_end,
             "tyre_age_at_start": stint.tyre_age_at_start,
             "optimal_pit_lap": optimal_pit,
+            "undercut_lap": max(1, optimal_pit - 3) if optimal_pit else None,
             "degradation_window_laps": window,
         })
-        recommended_pit_laps.append(optimal_pit)
 
     undercut_laps = [max(1, lap - 3) for lap in recommended_pit_laps]
-
+    n_stops = len(stops) if stops else max(len(stints) - 1, 0)
+    
     return {
         "race_id": race_id,
         "driver_id": driver_id,
@@ -91,8 +95,8 @@ async def calculate_pit_window(
         "recommended_pit_laps": recommended_pit_laps,
         "undercut_window_laps": undercut_laps,
         "strategy_summary": (
-            f"{'1-stop' if len(stints) <= 2 else '2-stop'} strategy detected. "
-            f"Optimal pit window based on compound degradation models."
+            f"{n_stops}-stop strategy. Pit windows are estimated from fixed "
+            f"compound-life assumptions, not fitted degradation curves."
         ),
         "limitations": [
             "Model uses historical tyre degradation patterns and does not account for live race events",

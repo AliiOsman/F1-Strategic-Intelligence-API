@@ -1,8 +1,15 @@
 import os
+import logging
 import httpx
 from sqlalchemy.ext.asyncio import AsyncSession
 from app.services.elo_engine import compute_constructor_elo
 from app.services.wet_weather import calculate_wet_weather_scores
+
+logger = logging.getLogger(__name__)
+
+# Groq retired llama-3.1-8b-instant on 16 Aug 2026. Change the model in Render
+# with a GROQ_MODEL environment variable if this one is ever retired too.
+GROQ_MODEL = os.environ.get("GROQ_MODEL", "openai/gpt-oss-20b")
 
 REGULATIONS_2026 = """
 KEY 2026 F1 REGULATION CHANGES:
@@ -31,18 +38,13 @@ async def get_ai_strategy_recommendation(
     season: int = 2026
 ) -> dict:
     """
-    Combines historical F1 performance data with local LLaMA AI reasoning
+    Combines historical F1 performance data with LLM reasoning (Groq)
     to generate 2026 regulation-aware strategic recommendations.
-
-    Uses Ollama (local) in development, Anthropic Claude in production
-    if ANTHROPIC_API_KEY is set.
     """
 
-    # Gather real data from existing services
     elo_data = await compute_constructor_elo(session)
     wet_data = await calculate_wet_weather_scores(session)
 
-    # Extract constructor Elo rating and rank
     constructor_elo = None
     elo_rank = None
     for i, r in enumerate(elo_data.get("ratings", [])):
@@ -53,13 +55,11 @@ async def get_ai_strategy_recommendation(
 
     total_constructors = len(elo_data.get("ratings", []))
 
-    # Extract top wet weather drivers
     top_wet_drivers = [
         f"{s['driver']} ({s['wet_weather_rating']})"
         for s in wet_data.get("scores", [])[:5]
     ]
 
-    # Build the prompt with real data embedded
     prompt = f"""You are an expert F1 race strategist advising for the 2026 season.
 
 HISTORICAL PERFORMANCE DATA (from F1 database 2018-2024):
@@ -87,32 +87,39 @@ Rate confidence as Low, Medium, or High and explain why based on the data provid
 Be concise, specific, and always reference the Elo rating in your assessment."""
 
     ai_response = None
-    model_used = None
+    model_used = "unavailable"
+    groq_key = os.environ.get("GROQ_API_KEY")
 
-    async with httpx.AsyncClient(timeout=60) as client:
-        groq_key = os.environ.get("GROQ_API_KEY")
-        if groq_key:
-            try:
+    if not groq_key:
+        logger.error("GROQ_API_KEY is not set")
+    else:
+        try:
+            async with httpx.AsyncClient(timeout=60) as client:
                 response = await client.post(
                     "https://api.groq.com/openai/v1/chat/completions",
                     headers={
                         "Authorization": f"Bearer {groq_key}",
-                        "Content-Type": "application/json"
+                        "Content-Type": "application/json",
                     },
                     json={
-                        "model": "llama-3.1-8b-instant",
+                        "model": GROQ_MODEL,
                         "messages": [{"role": "user", "content": prompt}],
-                        "max_tokens": 1000
-                    }
+                        "max_completion_tokens": 2000,
+                        "reasoning_effort": "low",
+                    },
                 )
-                ai_response = response.json()["choices"][0]["message"]["content"]
-                model_used = "llama-3.1-8b-instant (Groq)"
-            except Exception as e:
-                model_used = "unavailable"
-                ai_response = None
+            if response.status_code != 200:
+                logger.error("Groq HTTP %s: %s", response.status_code, response.text[:300])
+            else:
+                content = response.json()["choices"][0]["message"].get("content")
+                if content:
+                    ai_response = content
+                    model_used = f"{GROQ_MODEL} (Groq)"
+                else:
+                    logger.error("Groq returned empty content")
+        except Exception:
+            logger.exception("Groq request failed")
 
-        if not ai_response:
-            model_used = "unavailable"
     return {
         "constructor": constructor_name,
         "circuit": circuit_name,
@@ -133,7 +140,7 @@ Be concise, specific, and always reference the Elo rating in your assessment."""
         ],
         "ai_strategic_recommendation": ai_response,
         "model_used": model_used,
-        "powered_by": "LLaMA 3.2 via Ollama (local) / Claude (production) + F1 Historical Database",
+        "powered_by": f"{GROQ_MODEL} on Groq + F1 Historical Database",
         "disclaimer": (
             "This recommendation combines historical performance patterns (2018-2024) "
             "with AI reasoning about known 2026 regulation changes. "

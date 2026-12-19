@@ -453,10 +453,4 @@ async def get_ai_strategy(
         circuit_id=circuit_id or 0
     )
 
-    if result["model_used"] == "unavailable":
-        raise HTTPException(
-            status_code=503,
-            detail="AI service unavailable. Run 'ollama serve' locally or set ANTHROPIC_API_KEY."
-        )
-
     return result

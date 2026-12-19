@@ -360,7 +360,12 @@ async def seed_openf1_data(session, client):
 
     weather_count = 0
     stint_count = 0
-
+        
+    roster = await fetch_openf1(client, f"https://api.openf1.org/v1/drivers?session_key={session_key}")
+    code_by_number = {d["driver_number"]: (d.get("name_acronym") or "").upper()
+                  for d in roster if isinstance(d, dict)}
+    driver_by_code = {d.code.upper(): d for d in all_drivers if d.code and d.code != "\\N"}
+    
     for openf1_session in all_sessions:
         session_key = openf1_session["session_key"]
         year = openf1_session["year"]
@@ -419,9 +424,8 @@ async def seed_openf1_data(session, client):
             if not isinstance(stint, dict):
                 continue
             driver_number = stint.get("driver_number")
-            matched_driver = next(
-                (d for d in all_drivers if str(driver_number) in str(d.code or "")), None
-            )
+
+            matched_driver = driver_by_code.get(code_by_number.get(driver_number, ""))
             session.add(TyreStint(
                 race_id=matched_race.id,
                 session_key=session_key,
